@@ -6,9 +6,41 @@ import { join } from "node:path";
 
 const STATUS = "ghostel-emacs-editor";
 
+// Ghostel sets INSIDE_EMACS=ghostel for its shells (TRAMP appends ",tramp:VER"
+// to it) and EMACS_GHOSTEL_PATH for its local ones. Do not change any other
+// terminal's editor.
+function inGhostelShell() {
+	const inside = process.env.INSIDE_EMACS ?? "";
+	return inside.split(",")[0] === "ghostel" || Boolean(process.env.EMACS_GHOSTEL_PATH);
+}
+
+// Windows needs `emacsclientw.exe`: the GUI client never attaches to the console,
+// so Emacs cannot scribble over Pi's screen. The client on every other platform
+// already behaves that way. The fallbacks only matter when PATH lacks the
+// preferred name.
+const EMACSCLIENTS = process.platform === "win32"
+	? ["emacsclientw.exe", "emacsclient"]
+	: ["emacsclient"];
+
+type ExecResult = Awaited<ReturnType<ExtensionAPI["exec"]>>;
+
+function commandMissing(stderr: string) {
+	return /ENOENT|not recognized as an internal or external command/i.test(stderr);
+}
+
+// pi.exec uses pipes, not the Ghostel console, so the Emacs server opens a frame
+// of its own (`-c`) and Pi never stops the TUI or leaves the alternate screen.
+async function openInEmacs(pi: ExtensionAPI, ctx: ExtensionContext, file: string, signal: AbortSignal) {
+	let result: ExecResult | undefined;
+	for (const client of EMACSCLIENTS) {
+		result = await pi.exec(client, ["-c", file], { cwd: ctx.cwd, signal });
+		if (signal.aborted || !commandMissing(result.stderr)) return result;
+	}
+	return result!; // Every candidate was missing; report the last attempt.
+}
+
 export default function ghostelEmacsEditor(pi: ExtensionAPI) {
-	// Ghostel sets this for its local shells. Do not change any other terminal's editor.
-	if (process.platform !== "win32" || !process.env.EMACS_GHOSTEL_PATH) return;
+	if (!inGhostelShell()) return;
 
 	let active: { controller: AbortController; done: Promise<void> } | undefined;
 
@@ -23,9 +55,7 @@ export default function ghostelEmacsEditor(pi: ExtensionAPI) {
 			await writeFile(file, original, "utf8");
 			if (signal.aborted) return;
 
-			// pi.exec uses pipes, not the Ghostel console. The Emacs server opens
-			// the frame; Pi never stops the TUI or leaves the alternate screen.
-			const result = await pi.exec("emacsclientw.exe", ["-c", file], { cwd: ctx.cwd, signal });
+			const result = await openInEmacs(pi, ctx, file, signal);
 			if (signal.aborted) return;
 			const saved = (await readFile(file, "utf8")).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
 			if (signal.aborted) return;
