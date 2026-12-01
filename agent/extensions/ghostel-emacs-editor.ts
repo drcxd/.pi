@@ -14,6 +14,15 @@ function inGhostelShell() {
 	return inside.split(",")[0] === "ghostel" || Boolean(process.env.EMACS_GHOSTEL_PATH);
 }
 
+// Pi draws its own reverse-video caret and keeps the terminal cursor hidden, so
+// Ghostel cannot hide that caret when Emacs focuses another window. Prefer the
+// terminal cursor only inside Ghostel: Ghostel maps it to the Emacs cursor,
+// which Emacs hides in non-selected windows. Pi reads this variable as the
+// default for the `showHardwareCursor` setting, so an explicit value in
+// settings.json still wins. Set at import time, before Pi reads its settings.
+if (inGhostelShell() && process.env.PI_HARDWARE_CURSOR === undefined)
+	process.env.PI_HARDWARE_CURSOR = "1";
+
 // Windows needs `emacsclientw.exe`: the GUI client never attaches to the console,
 // so Emacs cannot scribble over Pi's screen. The client on every other platform
 // already behaves that way. The fallbacks only matter when PATH lacks the
