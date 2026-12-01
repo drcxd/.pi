@@ -1,6 +1,9 @@
 *
 !.gitignore
+!agent/
+!agent/extensions/
 !agent/extensions/collapsed-prompt-input.ts
+!agent/extensions/ghostel-emacs-editor.ts
 !agent/extensions/original-prompt-session-name.ts
 !agent/extensions/pi-desktop-notification.ts
 !agent/prompts/btw.md
